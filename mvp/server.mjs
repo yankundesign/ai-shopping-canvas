@@ -55,6 +55,22 @@ function clean(s, max) {
     .slice(0, max);
 }
 
+/** A three-letter currency code, or null. Store pages are other people's text: nothing else gets through. */
+function currencyCode(s) {
+  const c = String(s ?? "").trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(c) ? c : null;
+}
+
+/** A link from a store page or the catalog, kept only if it is a web link. */
+function webLink(s) {
+  try {
+    const u = new URL(String(s));
+    return (u.protocol === "https:" || u.protocol === "http:") && u.href.length <= 2000 ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function money(p) {
   if (!p) return "no price";
   const sym = { USD: "$", CAD: "CA$", GBP: "£", EUR: "€" }[p.currency] ?? (p.currency ? p.currency + " " : "$");
@@ -223,9 +239,14 @@ async function runRead({ canvasId, cardId, link }) {
   card.check = r.check;
   card.checkReason = r.reason;
   card.checkedAt = Date.now();
-  if (!card.store) card.store = r.store;
+  // The store's name goes to the agent, and the page is other people's text: it's used only
+  // when it looks like a name (a few short words), otherwise the link's address stands in.
+  if (!card.store) {
+    const name = clean(r.store, 60);
+    card.store = name && name.length <= 40 && name.split(" ").length <= 5 ? name : linkHost(link);
+  }
   if (r.price) {
-    const pagePrice = { amount: r.price.amount, currency: (r.price.currency || card.agentPrice?.currency || "USD").toUpperCase(), from: "page", readAt: Date.now() };
+    const pagePrice = { amount: r.price.amount, currency: currencyCode(r.price.currency) || card.agentPrice?.currency || "USD", from: "page", readAt: Date.now() };
     if (card.agentPrice && Math.abs(card.agentPrice.amount - pagePrice.amount) / pagePrice.amount > 0.02) {
       S.logEvent(canvas, "price_mismatch", { card: card.id, agent: card.agentPrice.amount, page: pagePrice.amount });
     }
@@ -242,8 +263,8 @@ async function runRead({ canvasId, cardId, link }) {
       const found = await findCatalogPhoto({ name: card.name, link, store: card.store }, UCP_PROFILE_URL);
       if (found.found) {
         const id = S.registerImage(found.imageUrl);
-        imageCache.set(id, await fetchImage(found.imageUrl));
-        if (stillCurrent()) card.photo = { id, from: "catalog", seller: found.seller, listing: found.listingUrl, title: found.title };
+        cacheImage(id, await fetchImage(found.imageUrl));
+        if (stillCurrent()) card.photo = { id, from: "catalog", seller: found.seller ? clean(found.seller, 60) : null, listing: webLink(found.listingUrl), title: clean(found.title, 140) };
         catalogPhoto = `loaded: ${found.seller || "?"} (${found.title})`;
       } else catalogPhoto = `no match: ${found.reason}`;
     } catch (e) {
@@ -253,7 +274,7 @@ async function runRead({ canvasId, cardId, link }) {
       const url = card.agentPhotoUrl;
       const id = S.registerImage(url);
       try {
-        imageCache.set(id, await fetchImage(url));
+        cacheImage(id, await fetchImage(url));
         if (stillCurrent() && card.agentPhotoUrl === url) card.photo = { id, from: "agent" };
         agentPhoto = "loaded";
       } catch (e) {
@@ -266,6 +287,14 @@ async function runRead({ canvasId, cardId, link }) {
 }
 
 // ---------- canvas operations ----------
+
+function linkHost(link) {
+  try {
+    return new URL(link).hostname.replace(/^www\./, "").toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
 
 function linkKey(link) {
   try {
@@ -375,15 +404,16 @@ const DetailInput = z.object({
   source: z.string().max(400).optional().describe("Where you found it, ideally a URL"),
 });
 
+// Links the agent gives are opened by the person and fetched by the server: web links only.
+const WebLink = z.url({ protocol: /^https?$/ }).max(2000);
+
 const CardInput = z.object({
-  link: z.string().url().describe("The product page URL. Required. Never invent one."),
+  link: WebLink.describe("The product page URL. Required. Never invent one."),
   name: z.string().min(1).max(140).describe("Short product name"),
   price: z.number().positive().optional().describe("Price you saw, as a number"),
-  currency: z.string().length(3).optional().describe("ISO currency, default USD"),
+  currency: z.string().regex(/^[A-Za-z]{3}$/).optional().describe("ISO currency, default USD"),
   store: z.string().max(60).optional().describe("Store name"),
-  photo_url: z
-    .string()
-    .url()
+  photo_url: WebLink
     .optional()
     .describe("The product's main photo URL, if you saw one. Optional: the canvas reads the store page and looks in Shopify's catalog first. Never make one up; the canvas checks that it loads and labels it as yours."),
   details: z
@@ -834,7 +864,23 @@ const UCP_PROFILE = {
   },
 };
 
+// Photos kept in memory, up to about 100 MB. The one used longest ago goes first;
+// it's fetched again if it's asked for.
+const IMAGE_CACHE_BYTES = 100_000_000;
 const imageCache = new Map();
+let imageCacheBytes = 0;
+function cacheImage(id, img) {
+  if (imageCache.has(id)) imageCacheBytes -= imageCache.get(id).body.length;
+  imageCache.delete(id);
+  imageCache.set(id, img);
+  imageCacheBytes += img.body.length;
+  while (imageCacheBytes > IMAGE_CACHE_BYTES && imageCache.size > 1) {
+    const [oldest, old] = imageCache.entries().next().value;
+    imageCache.delete(oldest);
+    imageCacheBytes -= old.body.length;
+  }
+}
+
 async function serveImage(id, req, res) {
   const src = S.imageSource(id);
   if (!src) {
@@ -850,9 +896,8 @@ async function serveImage(id, req, res) {
       res.writeHead(502, { "content-type": "text/plain" }).end(e.message);
       return;
     }
-    imageCache.set(id, img);
-    if (imageCache.size > 300) imageCache.delete(imageCache.keys().next().value);
   }
+  cacheImage(id, img); // used just now, so it's the last to go
   res.writeHead(200, {
     "content-type": img.type,
     "cache-control": "public, max-age=86400",

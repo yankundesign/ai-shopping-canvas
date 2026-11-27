@@ -6,7 +6,9 @@
 // agent's data marked as not checked.
 
 import dns from "node:dns/promises";
+import { lookup as dnsLookup } from "node:dns";
 import net from "node:net";
+import { Agent, fetch } from "undici";
 
 const USER_AGENT =
   "ShoppingCanvasTest/0.1 (open-source prototype; reads a product page for its photo and price)";
@@ -17,27 +19,70 @@ const MAX_REDIRECTS = 4;
 
 // ---------- safe fetching (no private network, size and time limits) ----------
 
-function isPrivateIPv4(ip) {
-  const [a, b] = ip.split(".").map(Number);
-  return (
-    a === 0 || a === 10 || a === 127 || a >= 224 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 198 && (b === 18 || b === 19))
-  );
+// Addresses the reader never fetches: this machine, private and shared networks,
+// link-local (where cloud hosts keep their metadata), documentation and reserved ranges.
+// BlockList also matches an IPv4 address written as IPv6 (::ffff:127.0.0.1, ::ffff:7f00:1).
+const BLOCKED = new net.BlockList();
+for (const [subnet, bits] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16],
+  ["198.18.0.0", 15], ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
+]) BLOCKED.addSubnet(subnet, bits, "ipv4");
+for (const [subnet, bits] of [
+  ["::", 96], // unspecified, loopback and the old IPv4-compatible form
+  ["64:ff9b:1::", 48], ["100::", 64], ["2001::", 32], ["2001:db8::", 32],
+  ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
+]) BLOCKED.addSubnet(subnet, bits, "ipv6");
+
+/** The eight 16-bit groups of an IPv6 address. */
+function hextets(ip) {
+  let s = ip.toLowerCase().split("%")[0];
+  const dotted = s.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (dotted) {
+    const [a, b, c, d] = dotted.slice(1).map(Number);
+    s = s.slice(0, dotted.index) + ((a << 8) | b).toString(16) + ":" + ((c << 8) | d).toString(16);
+  }
+  const [head, tail] = s.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail === undefined ? null : tail ? tail.split(":") : [];
+  const groups = t === null ? h : [...h, ...Array(8 - h.length - t.length).fill("0"), ...t];
+  return groups.map((g) => parseInt(g, 16));
 }
 
-function isPrivateIp(ip) {
-  if (net.isIPv4(ip)) return isPrivateIPv4(ip);
-  const v6 = ip.toLowerCase();
-  if (v6 === "::" || v6 === "::1") return true;
-  if (v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe8") ||
-      v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb")) return true;
-  const mapped = v6.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isPrivateIPv4(mapped[1]);
+export function isPrivateIp(ip) {
+  const type = net.isIPv4(ip) ? "ipv4" : net.isIPv6(ip) ? "ipv6" : null;
+  if (!type) return true;
+  if (BLOCKED.check(ip, type)) return true;
+  if (type === "ipv6") {
+    // NAT64 (64:ff9b::/96) and 6to4 (2002::/16) carry an IPv4 address inside: check that one.
+    const h = hextets(ip);
+    const inner =
+      h[0] === 0x64 && h[1] === 0xff9b && h.slice(2, 6).every((g) => g === 0) ? [h[6], h[7]]
+      : h[0] === 0x2002 ? [h[1], h[2]]
+      : null;
+    if (inner) return BLOCKED.check(`${inner[0] >> 8}.${inner[0] & 255}.${inner[1] >> 8}.${inner[1] & 255}`, "ipv4");
+  }
   return false;
+}
+
+// The address is checked again at the moment of connecting, so a name that looks public
+// when it is checked and points somewhere private when it is fetched is refused too.
+function publicLookup(hostname, options, callback) {
+  dnsLookup(hostname, { ...options, all: true }, (err, addrs) => {
+    if (err) return callback(err);
+    if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) {
+      return callback(new FetchError("bad_link", "Private address refused"));
+    }
+    if (options?.all) callback(null, addrs);
+    else callback(null, addrs[0].address, addrs[0].family);
+  });
+}
+const dispatcher = new Agent({ connect: { lookup: publicLookup } });
+
+/** The FetchError behind a failed fetch, if one of ours caused it. */
+function ourError(e) {
+  for (let c = e; c; c = c.cause) if (c instanceof FetchError) return c;
+  return null;
 }
 
 async function assertPublicUrl(raw) {
@@ -104,11 +149,14 @@ export async function safeFetch(raw, { accept, maxBytes }) {
     let res;
     try {
       res = await fetch(url, {
+        dispatcher,
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: { "user-agent": USER_AGENT, accept, "accept-language": "en-US,en;q=0.8" },
       });
     } catch (e) {
+      const ours = ourError(e);
+      if (ours) throw ours;
       throw new FetchError("error", e.name === "TimeoutError" ? "Timed out" : "Could not connect");
     }
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {

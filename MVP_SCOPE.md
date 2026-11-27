@@ -2,7 +2,7 @@
 
 Status: ready to build, 2026-11-24. The technical test is done; its results are in [tech-test/TEST_GUIDE.md](tech-test/TEST_GUIDE.md).
 
-The design behind it: [CANVAS_INTERACTIONS.md](CANVAS_INTERACTIONS.md) and [JOURNEY_HIKING_SHOES.md](JOURNEY_HIKING_SHOES.md). Visual inspiration: [the mood board](research_notes/moodboard/index.html).
+The design behind it: [CANVAS_INTERACTIONS.md](CANVAS_INTERACTIONS.md) and [JOURNEY_HIKING_SHOES.md](JOURNEY_HIKING_SHOES.md). Visual inspiration: [the mood board](research_notes/moodboard/index.html), which isn't in the public repo because it holds other people's screenshots.
 
 ## The one question
 
