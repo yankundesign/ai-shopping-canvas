@@ -119,7 +119,7 @@ All type is system fonts. The canvas runs in a sandboxed frame, so a web font wo
 
 ## Not done
 
-- Not run in Claude or ChatGPT yet. Everything here was checked in the dev host.
+- Run in Claude and ChatGPT once, through a tunnel. Changes since then were checked in the dev host only.
 - The phone, as scoped.
 
 ## Files

@@ -29,6 +29,7 @@ There are no accounts. Each person runs their own server and adds it to their ow
 - **Don't share one server with people you don't know.** Everyone with the link sees every canvas on it.
 - **A tunnel makes your computer's server reachable from the internet** while it runs. Stop it when you're done.
 - **The server reads the store pages the agent links to**, for photos and prices. It refuses addresses on your own computer and private network.
+- **A store page can try to give the agent instructions.** Only its price and a short store name reach the agent, which leaves a page little room, but not none. Keep that in mind if the same chat has connectors that can act for you, such as email.
 
 ## What's here
 
