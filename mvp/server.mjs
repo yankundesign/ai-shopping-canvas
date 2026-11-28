@@ -17,6 +17,7 @@ import { readProductPage, fetchImage } from "./pages.mjs";
 import { findCatalogPhoto } from "./catalog.mjs";
 import * as S from "./store.mjs";
 import { renderReport, reportData } from "./report.mjs";
+import { renderStart, renderYours, renderMessage, PAGE_HEADERS } from "./start.mjs";
 
 const PORT = Number(process.env.PORT || 8787);
 // The address Claude and ChatGPT reach this at: set by hand for a tunnel, or by the host (Render sets its own).
@@ -25,6 +26,8 @@ const TOKEN = S.getToken();
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const DEFAULT_STYLE = process.env.STYLE || "trace";
 const DEV_PANEL = process.env.DEV_PANEL !== "0"; // set DEV_PANEL=0 for the five-person test
+// The start page, where each visitor gets their own link. Off unless set; render.yaml turns it on.
+const PUBLIC_LINKS = process.env.PUBLIC_LINKS === "1";
 const clients = []; // which hosts connected (from MCP initialize)
 
 // ChatGPT keeps the canvas HTML for up to an hour, so the ui:// address is named
@@ -426,7 +429,8 @@ const CardInput = z.object({
 
 const appOnly = { ui: { visibility: ["app"] } };
 
-function buildServer(base) {
+// owner: whose canvases this connection reaches. null for the server's own key, else a personal link's id.
+function buildServer(base, owner = null) {
   const server = new McpServer({ name: "shopping-canvas", version: "0.2.0", title: "Shopping Canvas" }, { instructions: INSTRUCTIONS });
   const VIEW_URI = view().uri;
 
@@ -480,9 +484,9 @@ function buildServer(base) {
       _meta: { ui: { resourceUri: VIEW_URI } },
     },
     async ({ title, canvas_id, cards }) => {
-      let canvas = canvas_id ? S.getCanvas(canvas_id) : null;
+      let canvas = canvas_id ? S.canvasFor(canvas_id, owner) : null;
       const reopened = !!canvas;
-      if (!canvas) canvas = S.createCanvas(title ? clean(title, 80) : null);
+      if (!canvas) canvas = S.createCanvas(title ? clean(title, 80) : null, owner);
       S.logEvent(canvas, "agent_tool", { tool: "open_canvas", cards: cards?.length || 0, reopened });
       let text = reopened ? `Reopened canvas ${canvas.id}.` : `Opened canvas ${canvas.id}.`;
       if (cards?.length) text += "\n" + afterAddText(canvas, addCards(canvas, cards));
@@ -504,7 +508,7 @@ function buildServer(base) {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async ({ canvas_id, cards }) => {
-      const canvas = S.getCanvas(canvas_id);
+      const canvas = S.canvasFor(canvas_id, owner);
       if (!canvas) return { isError: true, content: [{ type: "text", text: `No canvas ${canvas_id}. Call open_canvas first.` }] };
       S.logEvent(canvas, "agent_tool", { tool: "add_cards", cards: cards.length, fills: cards.filter((c) => c.fills_request).map((c) => c.fills_request) });
       return { content: [{ type: "text", text: afterAddText(canvas, addCards(canvas, cards)) }] };
@@ -540,7 +544,7 @@ function buildServer(base) {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async ({ canvas_id, values, asked_in_chat }) => {
-      const canvas = S.getCanvas(canvas_id);
+      const canvas = S.canvasFor(canvas_id, owner);
       if (!canvas) return { isError: true, content: [{ type: "text", text: `No canvas ${canvas_id}.` }] };
       S.logEvent(canvas, "agent_tool", { tool: "fill_details", values: values.length });
       const problems = [];
@@ -632,7 +636,7 @@ function buildServer(base) {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async ({ canvas_id, card_ids, note, reasons }) => {
-      const canvas = S.getCanvas(canvas_id);
+      const canvas = S.canvasFor(canvas_id, owner);
       if (!canvas) return { isError: true, content: [{ type: "text", text: `No canvas ${canvas_id}.` }] };
       const isLive = (id) => canvas.cards.some((c) => c.id === id && !c.deleted);
       const ids = [...new Set([...card_ids, ...(reasons || []).map((r) => r.card_id)])].filter(isLive);
@@ -655,7 +659,7 @@ function buildServer(base) {
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async ({ canvas_id }) => {
-      const canvas = canvas_id ? S.getCanvas(canvas_id) : S.latestCanvas();
+      const canvas = canvas_id ? S.canvasFor(canvas_id, owner) : S.latestCanvas(owner);
       if (!canvas) return { isError: true, content: [{ type: "text", text: "No canvas yet. Call open_canvas first." }] };
       S.logEvent(canvas, "agent_read", { selection: canvas.view.selection, inView: canvas.view.inView.length, viewAgeMs: canvas.view.at ? Date.now() - canvas.view.at : null });
       return { content: [{ type: "text", text: canvasSummary(canvas) }] };
@@ -666,7 +670,7 @@ function buildServer(base) {
 
   const viewTool = (name, description, inputSchema, handler) =>
     registerAppTool(server, name, { title: name, description, inputSchema, _meta: appOnly, annotations: { readOnlyHint: name === "canvas_get", destructiveHint: false, openWorldHint: false } }, async (args) => {
-      const canvas = S.getCanvas(args.canvas_id);
+      const canvas = S.canvasFor(args.canvas_id, owner);
       if (!canvas) return { isError: true, content: [{ type: "text", text: "No such canvas" }] };
       const extra = (await handler(canvas, args)) || {};
       return {
@@ -915,11 +919,38 @@ function sendFile(res, file, type) {
   }
 }
 
+// New links: a few an hour from one address, and a ceiling for everyone together, so a
+// script can't fill the server. The address is only held here, in memory, for the hour.
+const LINKS_PER_HOUR = { each: 5, all: 200 };
+const madeAt = { all: [], by: new Map() };
+function clientIp(req) {
+  return (String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress || "?").slice(0, 64);
+}
+function mayMakeLink(ip) {
+  const hourAgo = Date.now() - 3600e3;
+  madeAt.all = madeAt.all.filter((t) => t > hourAgo);
+  const mine = (madeAt.by.get(ip) || []).filter((t) => t > hourAgo);
+  if (madeAt.all.length >= LINKS_PER_HOUR.all || mine.length >= LINKS_PER_HOUR.each) return false;
+  madeAt.all.push(Date.now());
+  mine.push(Date.now());
+  madeAt.by.set(ip, mine);
+  return true;
+}
+function forgetOldAddresses() {
+  const hourAgo = Date.now() - 3600e3;
+  for (const [ip, times] of madeAt.by) if (!times.some((t) => t > hourAgo)) madeAt.by.delete(ip);
+}
+
 const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const p = url.pathname;
   try {
-    if (p === `/mcp/${TOKEN}`) {
+    // The server's own key, or a visitor's personal link. Each reaches only its own canvases.
+    const mcpKey = p.startsWith("/mcp/") ? p.slice(5) : null;
+    const link = mcpKey && mcpKey !== TOKEN ? S.findLink(mcpKey) : null;
+    if (mcpKey && (mcpKey === TOKEN || link)) {
+      if (link) S.useLink(link);
+      const owner = link ? link.id : null;
       if (req.method !== "POST") {
         res.writeHead(405, { "content-type": "application/json", allow: "POST" });
         res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null }));
@@ -931,12 +962,12 @@ const httpServer = http.createServer(async (req, res) => {
         if (msg?.method === "tools/call" && !String(msg.params?.name).startsWith("canvas_")) console.log(`call ${msg.params?.name}`);
         if (msg?.method === "resources/read") console.log(`read ${msg.params?.uri}${msg.params?.uri === view().uri ? "" : " (an earlier build's address)"}`);
         if (msg?.method === "initialize") {
-          clients.push({ at: Date.now(), clientInfo: msg.params?.clientInfo, capabilities: msg.params?.capabilities, protocolVersion: msg.params?.protocolVersion });
+          clients.push({ at: Date.now(), link: owner, clientInfo: msg.params?.clientInfo, capabilities: msg.params?.capabilities, protocolVersion: msg.params?.protocolVersion });
           if (clients.length > 50) clients.shift();
           console.log("client connected:", JSON.stringify(msg.params?.clientInfo));
         }
       }
-      const server = buildServer(baseUrl(req));
+      const server = buildServer(baseUrl(req), owner);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on("close", () => {
         transport.close();
@@ -968,6 +999,34 @@ const httpServer = http.createServer(async (req, res) => {
     }
     if (p === `/dev/${TOKEN}`) return sendFile(res, path.join(HERE, "dist", "dev-host.html"), "text/html; charset=utf-8");
     if (p === `/dev/${TOKEN}/styles`) return sendFile(res, path.join(HERE, "dist", "dev-styles.html"), "text/html; charset=utf-8");
+    if (PUBLIC_LINKS && p === "/" && (req.method === "GET" || req.method === "HEAD")) {
+      res.writeHead(200, { ...PAGE_HEADERS, "cache-control": "public, max-age=300" }).end(renderStart());
+      return;
+    }
+    if (PUBLIC_LINKS && p === "/links" && req.method === "POST") {
+      // A link is made only on a click (a POST), so link previews on X and LinkedIn don't make any.
+      if (!mayMakeLink(clientIp(req))) {
+        res.writeHead(429, { ...PAGE_HEADERS, "cache-control": "no-store", "retry-after": "3600" }).end(renderMessage({ title: "Too many links for now", text: "Links are limited to a few an hour from one place. Try again in an hour." }));
+        return;
+      }
+      const made = S.createLink();
+      if (!made) {
+        res.writeHead(503, { ...PAGE_HEADERS, "cache-control": "no-store" }).end(renderMessage({ title: "Full for now", text: "This server has as many people as it can take. Please try again in a few days." }));
+        return;
+      }
+      console.log(`link made ${made.id} (${S.linkCount()} in all)`);
+      res.writeHead(303, { location: `/you/${made.key}`, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+      return;
+    }
+    if (PUBLIC_LINKS && p.startsWith("/you/") && (req.method === "GET" || req.method === "HEAD")) {
+      const key = p.slice(5);
+      if (!S.findLink(key)) {
+        res.writeHead(404, { ...PAGE_HEADERS, "cache-control": "no-store" }).end(renderMessage({ title: "This link isn't here", text: "It may have been deleted after 30 days without use. You can get a new one." }));
+        return;
+      }
+      res.writeHead(200, { ...PAGE_HEADERS, "cache-control": "no-store", "x-robots-tag": "noindex" }).end(renderYours({ base: baseUrl(req), key }));
+      return;
+    }
     if (p === "/") {
       res.writeHead(200, { "content-type": "text/plain" }).end("Shopping canvas.\n");
       return;
@@ -978,6 +1037,13 @@ const httpServer = http.createServer(async (req, res) => {
     if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" }).end("Server error");
   }
 });
+
+// Unused links and old canvases go at start and every hour after.
+S.prune();
+setInterval(() => {
+  S.prune();
+  forgetOldAddresses();
+}, 3600e3).unref();
 
 httpServer.listen(PORT, () => {
   // Look again for photos on recent cards that have none.
@@ -990,6 +1056,7 @@ httpServer.listen(PORT, () => {
   console.log(`  Style review:                 ${local}/dev/${TOKEN}/styles`);
   console.log(`  Local dev host (fake agent):  ${local}/dev/${TOKEN}`);
   console.log(`  Report:                       ${local}/report/${TOKEN}`);
+  if (PUBLIC_LINKS) console.log(`  Start page (anyone can get a link): ${PUBLIC_URL || local}/   ${S.linkCount()} links so far`);
   if (PUBLIC_URL) {
     const connector = `${PUBLIC_URL}/mcp/${TOKEN}`;
     console.log(`\n  Connector URL:  ${connector}`);

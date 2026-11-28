@@ -34,17 +34,17 @@ It prints the connector URL and a one-click **Add to Claude** link. For ChatGPT:
 
 The connector URL is a password: anyone with it can read and change your canvases. Keep it to yourself, and see [Run your own copy](../README.md#run-your-own-copy) for how to change it.
 
-Settings, as environment variables: `STYLE` picks the look when there is more than one (Trace is the default), and `DEV_PANEL=0` hides the Dev button from testers.
+Settings, as environment variables: `STYLE` picks the look when there is more than one (Trace is the default), `DEV_PANEL=0` hides the Dev button from testers, and `PUBLIC_LINKS=1` turns on the start page (below).
 
 ## Host it on Render
 
-For a link that lasts, such as a test with a few people. It costs money: the free plan sleeps and can't keep a disk. Not tried on Render yet: the server was only started locally the way Render starts it.
+For a link that lasts, such as a test with other people. It costs money: the free plan sleeps and can't keep a disk. The public copy runs this way at [shopping-canvas.onrender.com](https://shopping-canvas.onrender.com).
 
 [render.yaml](../render.yaml) at the top of the repo describes the setup: one always-on service on the smallest paid plan, built from `mvp/` on every push to `main`, with a 1 GB disk at `/var/data` for `canvases.json` and `token.txt`. The server takes its public address from Render (`RENDER_EXTERNAL_URL`), so there is no `PUBLIC_URL` to set.
 
 1. Fork this repo. Render deploys your fork's `main` branch.
 2. On render.com: **New**, **Blueprint**, pick your fork, and apply. Render reads `render.yaml`.
-3. When the deploy is live, open the service's **Logs**. The server prints the connector URL and the **Add to Claude** link, the same as it does locally.
+3. When the deploy is live, open the service's **Logs**. The server prints your own connector URL and **Add to Claude** link, the same as it does locally, and the start page.
 4. Add the connector in Claude and ChatGPT with that URL.
 
 Things to know:
@@ -54,6 +54,20 @@ Things to know:
 - **One copy only.** Canvases live in this one process and one file, so the service can't be scaled to more instances.
 - **Stores may refuse a cloud address** more often than a home one. Check that cards still get photos and prices before the test.
 - The Dev button is off there (`DEV_PANEL=0`). Your local canvases in `mvp/data/` are separate from the hosted ones.
+- **The start page is on there** (`PUBLIC_LINKS=1`): the service's address shows a page where anyone can get their own link, with the steps for Claude and ChatGPT. See below.
+
+## The start page: a link for each visitor
+
+With `PUBLIC_LINKS=1`, the server's address shows a start page (`start.mjs`) instead of plain text. A visitor clicks **Get my link** and gets a page of their own with:
+
+- their connector URL, with a copy button and a note to keep it private;
+- a one-click **Add to Claude** button, and the steps for ChatGPT;
+- a first message to send, and three things to try on the canvas;
+- what's kept, and that whoever runs the server can see the canvases.
+
+Each link reaches only its own canvases: the tools check the owner of every canvas they're given, so a link can't read or change another's canvas even with its id. Your own key (`token.txt`) works as before and reaches only the canvases made with it, including every canvas from before links existed. The report shows all of them, marked by link.
+
+Only a hash of each link's key is saved. A link is made on a click (a POST), so link previews on X and LinkedIn don't make any. The limits are in the top README's [Run your own copy](../README.md#run-your-own-copy); they're set in `store.mjs` (`LIMITS`) and `server.mjs` (`LINKS_PER_HOUR`).
 
 ## Prompt tests, before testing by hand
 
@@ -124,4 +138,4 @@ All type is system fonts. The canvas runs in a sandboxed frame, so a web font wo
 
 ## Files
 
-`server.mjs` is the MCP server and tools. `view/` is the canvas. `pages.mjs` reads store pages and `catalog.mjs` matches photos in Shopify's catalog, both unchanged from the test. `store.mjs` keeps canvases in `data/`. `dev/` is the dev host, the style review and the fake agent. `npm test` checks the finalists' differences.
+`server.mjs` is the MCP server and tools. `start.mjs` is the start page and each visitor's page. `view/` is the canvas. `pages.mjs` reads store pages and `catalog.mjs` matches photos in Shopify's catalog, both unchanged from the test. `store.mjs` keeps canvases and visitors' links in `data/`. `dev/` is the dev host, the style review and the fake agent. `npm test` checks the finalists' differences.
