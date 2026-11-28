@@ -1459,6 +1459,7 @@ function renderDev() {
 // everything is key and click handlers.
 
 function openLink(url) {
+  if (!urlHost(url)) return; // web links only
   app.openLink({ url }).then((r) => logEvent("link_opened", { url, refused: !!r?.isError })).catch(() => {});
 }
 

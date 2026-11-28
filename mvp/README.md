@@ -4,10 +4,12 @@ Built 2026-11-24 from [MVP_SCOPE.md](../MVP_SCOPE.md), starting from [tech-test/
 
 One MCP server and one canvas (an MCP App) for Claude and ChatGPT. The agent puts product cards on a free canvas; the person arranges them, points by selecting, leaves requests, and pulls finalists up to compare.
 
+You need [Node.js](https://nodejs.org) 22 or later. The commands below run from this folder, `mvp/`.
+
 ## Look at it without Claude or ChatGPT
 
 ```bash
-cd ~/ai-shopping/mvp && npm start
+npm install && npm start
 ```
 
 The server prints three local links (they include the key from `data/token.txt`):
@@ -18,28 +20,30 @@ The server prints three local links (they include the key from `data/token.txt`)
 
 ## Run it in Claude and ChatGPT
 
-The same steps as the test: start a tunnel, then the server with its address.
+Start a tunnel, then the server with the tunnel's address. The tunnel is a free [Cloudflare quick tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/); install `cloudflared` first.
 
 ```bash
 cloudflared tunnel --protocol http2 --url http://localhost:8787
 ```
 
 ```bash
-cd ~/ai-shopping/mvp && PUBLIC_URL=https://YOUR-TUNNEL.trycloudflare.com npm start
+PUBLIC_URL=https://YOUR-TUNNEL.trycloudflare.com npm start
 ```
 
 It prints the connector URL and a one-click **Add to Claude** link. For ChatGPT: chatgpt.com/plugins, **+**, **Add custom MCP server**, paste the connector URL, **No authentication**. After the tools change, click Refresh on the plugin in ChatGPT; in Claude, start a new chat. The quick-tunnel address changes on every restart; for a fixed address, see Host it on Render below.
 
-Settings, as environment variables: `STYLE` picks the look when there is more than one (Trace is the default), and `DEV_PANEL=0` hides the Dev button for the five-person test.
+The connector URL is a password: anyone with it can read and change your canvases. Keep it to yourself, and see [Run your own copy](../README.md#run-your-own-copy) for how to change it.
+
+Settings, as environment variables: `STYLE` picks the look when there is more than one (Trace is the default), and `DEV_PANEL=0` hides the Dev button from testers.
 
 ## Host it on Render
 
-For a link that lasts, such as the five-person test. Not deployed yet: the server was only started the way Render starts it, on this Mac.
+For a link that lasts, such as a test with a few people. It costs money: the free plan sleeps and can't keep a disk. Not tried on Render yet: the server was only started locally the way Render starts it.
 
 [render.yaml](../render.yaml) at the top of the repo describes the setup: one always-on service on the smallest paid plan, built from `mvp/` on every push to `main`, with a 1 GB disk at `/var/data` for `canvases.json` and `token.txt`. The server takes its public address from Render (`RENDER_EXTERNAL_URL`), so there is no `PUBLIC_URL` to set.
 
-1. Merge the work into `main`; Render deploys that branch.
-2. On render.com: **New**, **Blueprint**, pick this repo, and apply. Render reads `render.yaml`.
+1. Fork this repo. Render deploys your fork's `main` branch.
+2. On render.com: **New**, **Blueprint**, pick your fork, and apply. Render reads `render.yaml`.
 3. When the deploy is live, open the service's **Logs**. The server prints the connector URL and the **Add to Claude** link, the same as it does locally.
 4. Add the connector in Claude and ChatGPT with that URL.
 
