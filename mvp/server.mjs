@@ -1035,18 +1035,18 @@ const httpServer = http.createServer(async (req, res) => {
     if (p === `/dev/${TOKEN}`) return sendFile(res, path.join(HERE, "dist", "dev-host.html"), "text/html; charset=utf-8");
     if (p === `/dev/${TOKEN}/styles`) return sendFile(res, path.join(HERE, "dist", "dev-styles.html"), "text/html; charset=utf-8");
     if (PUBLIC_LINKS && p === "/" && (req.method === "GET" || req.method === "HEAD")) {
-      res.writeHead(200, { ...PAGE_HEADERS, "cache-control": "public, max-age=300" }).end(renderStart());
+      res.writeHead(200, { ...PAGE_HEADERS, "cache-control": "public, max-age=300" }).end(renderStart({ base: baseUrl(req) }));
       return;
     }
     if (PUBLIC_LINKS && p === "/links" && req.method === "POST") {
       // A link is made only on a click (a POST), so link previews on X and LinkedIn don't make any.
       if (!mayMakeLink(clientIp(req))) {
-        res.writeHead(429, { ...PAGE_HEADERS, "cache-control": "no-store", "retry-after": "3600" }).end(renderMessage({ title: "Too many links for now", text: "Links are limited to a few an hour from one place. Try again in an hour." }));
+        res.writeHead(429, { ...PAGE_HEADERS, "cache-control": "no-store", "retry-after": "3600" }).end(renderMessage({ title: "Too many links for now", text: "Links are limited to a few an hour from one place. Try again in an hour.", base: baseUrl(req) }));
         return;
       }
       const made = S.createLink();
       if (!made) {
-        res.writeHead(503, { ...PAGE_HEADERS, "cache-control": "no-store" }).end(renderMessage({ title: "Full for now", text: "This server has as many people as it can take. Please try again in a few days." }));
+        res.writeHead(503, { ...PAGE_HEADERS, "cache-control": "no-store" }).end(renderMessage({ title: "Full for now", text: "This server has as many people as it can take. Please try again in a few days.", base: baseUrl(req) }));
         return;
       }
       console.log(`link made ${made.id} (${S.linkCount()} in all)`);
@@ -1056,7 +1056,7 @@ const httpServer = http.createServer(async (req, res) => {
     if (PUBLIC_LINKS && p.startsWith("/you/") && (req.method === "GET" || req.method === "HEAD")) {
       const key = p.slice(5);
       if (!S.findLink(key)) {
-        res.writeHead(404, { ...PAGE_HEADERS, "cache-control": "no-store" }).end(renderMessage({ title: "This link isn't here", text: "It may have been deleted after 30 days without use. You can get a new one." }));
+        res.writeHead(404, { ...PAGE_HEADERS, "cache-control": "no-store" }).end(renderMessage({ title: "This link isn't here", text: "It may have been deleted after 30 days without use. You can get a new one.", base: baseUrl(req) }));
         return;
       }
       res.writeHead(200, { ...PAGE_HEADERS, "cache-control": "no-store", "x-robots-tag": "noindex" }).end(renderYours({ base: baseUrl(req), key }));

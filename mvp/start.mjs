@@ -208,8 +208,11 @@ const FOOT = `
 </div></footer>`;
 
 const DESCRIPTION = "A canvas beside the chat. Claude or ChatGPT puts product cards on it while it shops for you; you point at cards, leave requests on them and compare your finalists.";
+// The picture X, LinkedIn and others show when the link is posted: public/media/og.jpg, 2400 × 1260.
+const PREVIEW = { path: "/media/og.jpg", width: 2400, height: 1260, alt: "Shop with Claude or ChatGPT on a canvas: a chat beside a canvas with three hiking shoes pulled up to compare." };
 
-function page({ title, body, script = "", noindex = false }) {
+// base: this server's address, for the links in the preview tags, which must be absolute.
+function page({ title, shareTitle = title, base = "", body, script = "", noindex = false }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -217,9 +220,18 @@ function page({ title, body, script = "", noindex = false }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(DESCRIPTION)}">
-<meta property="og:title" content="${esc(title)}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Shopping Canvas">
+<meta property="og:url" content="${esc(base)}/">
+<meta property="og:title" content="${esc(shareTitle)}">
 <meta property="og:description" content="${esc(DESCRIPTION)}">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="${esc(base + PREVIEW.path)}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="${PREVIEW.width}">
+<meta property="og:image:height" content="${PREVIEW.height}">
+<meta property="og:image:alt" content="${esc(PREVIEW.alt)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image:alt" content="${esc(PREVIEW.alt)}">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/media/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -242,9 +254,11 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ""}
 </html>`;
 }
 
-export function renderStart() {
+export function renderStart({ base = "" } = {}) {
   return page({
     title: "Shopping Canvas",
+    shareTitle: "Shop with Claude or ChatGPT on a canvas",
+    base,
     body: `
 <h1>Shop with Claude or ChatGPT on a canvas</h1>
 <p class="lede">Your assistant puts the products it finds on a canvas beside the chat. Point at the ones you mean, ask about them, and compare your favourites.</p>
@@ -266,6 +280,8 @@ export function renderYours({ base, key }) {
   const addToClaude = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent("Shopping Canvas")}&connectorUrl=${encodeURIComponent(link)}`;
   return page({
     title: "Your Shopping Canvas link",
+    shareTitle: "Shop with Claude or ChatGPT on a canvas",
+    base,
     noindex: true,
     script: COPY_SCRIPT,
     body: `
@@ -300,9 +316,10 @@ export function renderYours({ base, key }) {
   });
 }
 
-export function renderMessage({ title, text, again = true }) {
+export function renderMessage({ title, text, again = true, base = "" }) {
   return page({
     title: `${title} · Shopping Canvas`,
+    base,
     noindex: true,
     body: `
 <h1>${esc(title)}</h1>
