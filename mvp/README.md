@@ -66,6 +66,8 @@ With `PUBLIC_LINKS=1`, the server's address shows a start page (`start.mjs`) ins
 
 Both pages are laid out as an open notebook: the instructions on the left page, on ruled lines; on the right, the canvas at work on graph paper, playing the five launch films in turn, with an index tab for each. The footer says that the canvases are private to the link, that whoever runs the server can see them, and when they're deleted.
 
+The pages are set in Geist and Geist Mono, served from `public/media/` (`geist.woff2`, `geist-mono.woff2`, from the `geist` npm package; SIL Open Font License, in `GEIST-LICENSE.txt`). The browser icon is a product card on the blue plate: `icon.svg`, with `favicon.ico` (16, 32 and 48 px) and `apple-touch-icon.png` (180 px, square corners) drawn from it. The server also answers `/favicon.ico` and `/apple-touch-icon.png`, where browsers look without being told.
+
 The films are the ones from `marketing/` (warm stone plate), cropped to the chat and the canvas so their headlines don't repeat the page's, and made small for the web, in `public/media/`, with each one's first frame as its poster. After re-rendering them there, make them again from `marketing/out/`:
 
 ```bash
@@ -147,4 +149,4 @@ All type is system fonts. The canvas runs in a sandboxed frame, so a web font wo
 
 ## Files
 
-`server.mjs` is the MCP server and tools. `start.mjs` is the start page and each visitor's page, and `public/media/` holds its films. `view/` is the canvas. `pages.mjs` reads store pages and `catalog.mjs` matches photos in Shopify's catalog, both unchanged from the test. `store.mjs` keeps canvases and visitors' links in `data/`. `dev/` is the dev host, the style review and the fake agent. `npm test` checks the finalists' differences.
+`server.mjs` is the MCP server and tools. `start.mjs` is the start page and each visitor's page, and `public/media/` holds its films, fonts and icon. `view/` is the canvas. `pages.mjs` reads store pages and `catalog.mjs` matches photos in Shopify's catalog, both unchanged from the test. `store.mjs` keeps canvases and visitors' links in `data/`. `dev/` is the dev host, the style review and the fake agent. `npm test` checks the finalists' differences.
