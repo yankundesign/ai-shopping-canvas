@@ -61,9 +61,18 @@ Things to know:
 With `PUBLIC_LINKS=1`, the server's address shows a start page (`start.mjs`) instead of plain text. A visitor clicks **Get my link** and gets a page of their own with:
 
 - their connector URL, with a copy button and a note to keep it private;
-- a one-click **Add to Claude** button, and the steps for ChatGPT;
-- a first message to send, and three things to try on the canvas;
-- what's kept, and that whoever runs the server can see the canvases.
+- a one-click **Add to Claude** button and the steps for ChatGPT, each ending with a first message to send;
+- three things to try on the canvas.
+
+Both pages are laid out as an open notebook: the instructions on the left page, on ruled lines; on the right, the canvas at work on graph paper, playing the five launch films in turn, with an index tab for each. The footer says that the canvases are private to the link, that whoever runs the server can see them, and when they're deleted.
+
+The films are the ones from `marketing/` (warm stone plate), cropped to the chat and the canvas so their headlines don't repeat the page's, and made small for the web, in `public/media/`, with each one's first frame as its poster. After re-rendering them there, make them again from `marketing/out/`:
+
+```bash
+for s in deal point request finalists craft; do ffmpeg -y -i $s-neutral-loop.mp4 -vf "crop=1760:824:80:256,scale=1320:618:flags=lanczos,fps=30" -c:v libx264 -preset slow -crf 26 -pix_fmt yuv420p -movflags +faststart -an ../../mvp/public/media/$s.mp4 && ffmpeg -y -i ../../mvp/public/media/$s.mp4 -frames:v 1 -q:v 4 ../../mvp/public/media/$s.jpg; done
+```
+
+The server sends them from `/media/`, in pieces when a browser asks (Safari needs that to play a video at all).
 
 Each link reaches only its own canvases: the tools check the owner of every canvas they're given, so a link can't read or change another's canvas even with its id. Your own key (`token.txt`) works as before and reaches only the canvases made with it, including every canvas from before links existed. The report shows all of them, marked by link.
 
@@ -138,4 +147,4 @@ All type is system fonts. The canvas runs in a sandboxed frame, so a web font wo
 
 ## Files
 
-`server.mjs` is the MCP server and tools. `start.mjs` is the start page and each visitor's page. `view/` is the canvas. `pages.mjs` reads store pages and `catalog.mjs` matches photos in Shopify's catalog, both unchanged from the test. `store.mjs` keeps canvases and visitors' links in `data/`. `dev/` is the dev host, the style review and the fake agent. `npm test` checks the finalists' differences.
+`server.mjs` is the MCP server and tools. `start.mjs` is the start page and each visitor's page, and `public/media/` holds its films. `view/` is the canvas. `pages.mjs` reads store pages and `catalog.mjs` matches photos in Shopify's catalog, both unchanged from the test. `store.mjs` keeps canvases and visitors' links in `data/`. `dev/` is the dev host, the style review and the fake agent. `npm test` checks the finalists' differences.

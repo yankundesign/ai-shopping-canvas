@@ -911,6 +911,40 @@ async function serveImage(id, req, res) {
   res.end(img.body);
 }
 
+// The start page's clips and their first frames (public/media). Sent in pieces when asked
+// (a Range request), which Safari needs to play a video at all.
+const MEDIA_DIR = path.join(HERE, "public", "media");
+const MEDIA_TYPES = { mp4: "video/mp4", jpg: "image/jpeg" };
+function serveMedia(name, req, res) {
+  const m = /^([a-z0-9-]{1,40})\.(mp4|jpg)$/.exec(name);
+  if (!m) return false;
+  const file = path.join(MEDIA_DIR, name);
+  let size;
+  try {
+    size = fs.statSync(file).size;
+  } catch {
+    return false;
+  }
+  const headers = { "content-type": MEDIA_TYPES[m[2]], "cache-control": "public, max-age=86400", "accept-ranges": "bytes", "x-content-type-options": "nosniff" };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+  let start = 0;
+  let end = size - 1;
+  if (range && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(Number(range[2]), size - 1);
+    } else start = Math.max(0, size - Number(range[2])); // the last n bytes
+    if (start > end) {
+      res.writeHead(416, { "content-range": `bytes */${size}` }).end();
+      return true;
+    }
+    res.writeHead(206, { ...headers, "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1 });
+  } else res.writeHead(200, { ...headers, "content-length": size });
+  if (req.method === "HEAD") res.end();
+  else fs.createReadStream(file, { start, end }).pipe(res);
+  return true;
+}
+
 function sendFile(res, file, type) {
   try {
     res.writeHead(200, { "content-type": type, "cache-control": "no-store" }).end(fs.readFileSync(file));
@@ -1027,6 +1061,7 @@ const httpServer = http.createServer(async (req, res) => {
       res.writeHead(200, { ...PAGE_HEADERS, "cache-control": "no-store", "x-robots-tag": "noindex" }).end(renderYours({ base: baseUrl(req), key }));
       return;
     }
+    if (p.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD") && serveMedia(p.slice(7), req, res)) return;
     if (p === "/") {
       res.writeHead(200, { "content-type": "text/plain" }).end("Shopping canvas.\n");
       return;
