@@ -911,12 +911,13 @@ async function serveImage(id, req, res) {
   res.end(img.body);
 }
 
-// The start page's clips and their first frames (public/media). Sent in pieces when asked
-// (a Range request), which Safari needs to play a video at all.
+// The start page's files (public/media): its clips and their first frames, the Geist fonts
+// and the browser icon. Sent in pieces when asked (a Range request), which Safari needs to
+// play a video at all.
 const MEDIA_DIR = path.join(HERE, "public", "media");
-const MEDIA_TYPES = { mp4: "video/mp4", jpg: "image/jpeg" };
+const MEDIA_TYPES = { mp4: "video/mp4", jpg: "image/jpeg", png: "image/png", svg: "image/svg+xml", ico: "image/x-icon", woff2: "font/woff2" };
 function serveMedia(name, req, res) {
-  const m = /^([a-z0-9-]{1,40})\.(mp4|jpg)$/.exec(name);
+  const m = /^([a-z0-9-]{1,40})\.(mp4|jpg|png|svg|ico|woff2)$/.exec(name);
   if (!m) return false;
   const file = path.join(MEDIA_DIR, name);
   let size;
@@ -1062,6 +1063,8 @@ const httpServer = http.createServer(async (req, res) => {
       return;
     }
     if (p.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD") && serveMedia(p.slice(7), req, res)) return;
+    // Where browsers and other apps look for an icon without being told.
+    if ((p === "/favicon.ico" || p === "/apple-touch-icon.png") && (req.method === "GET" || req.method === "HEAD") && serveMedia(p.slice(1), req, res)) return;
     if (p === "/") {
       res.writeHead(200, { "content-type": "text/plain" }).end("Shopping canvas.\n");
       return;

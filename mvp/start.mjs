@@ -3,11 +3,12 @@
 //
 // Laid out as an open notebook: the instructions on the left page, on ruled lines; the
 // canvas at work on the right page, on graph paper, with index tabs for the five scenes.
-// The clips are the launch films from marketing/, cropped to the chat and the canvas
-// (public/media/, served by server.mjs).
+// The clips are the launch films from marketing/, cropped to the chat and the canvas.
+// Set in Geist and Geist Mono (OFL, see public/media/GEIST-LICENSE.txt). The clips, fonts
+// and icon are in public/media/, served by server.mjs.
 
 const REPO = "https://github.com/yankundesign/ai-shopping-canvas";
-const FIRST_MESSAGE = "Find me waterproof hiking shoes under $150 and put them on the shopping canvas.";
+const FIRST_MESSAGE = "Find waterproof hiking shoes under $150 and put them on the shopping canvas.";
 
 // The five scenes, in the order they play. Lines are the films' own headlines.
 const SCENES = [
@@ -20,26 +21,27 @@ const SCENES = [
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-// Strict: inline styles and the page's own script, media from here, forms post here, nothing framed.
+// Strict: inline styles and the page's own script; images, fonts and media from here; forms post here; nothing framed.
 export const PAGE_HEADERS = {
   "content-type": "text/html; charset=utf-8",
-  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };
 
 const STYLE = `
+@font-face { font-family: "Geist"; src: url(/media/geist.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url(/media/geist-mono.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
   --paper: #fbfbf8; --desk: #f3f4ef; --grid: rgba(17, 19, 21, 0.055); --rule: #e6e7e1; --line: #e3e4de;
   --ink: #111315; --ink-2: #565c61; --ink-3: #8d9297; --blue: #2f6bff; --blue-soft: #2f6bff24;
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
-  --serif: "Newsreader", ui-serif, "New York", Georgia, serif;
-  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --sans: "Geist", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --row: 30px;
 }
 * { box-sizing: border-box; }
 html { background: var(--desk); }
-body { margin: 0; color: var(--ink); font: 15px/1.6 var(--serif); -webkit-font-smoothing: antialiased; }
+body { margin: 0; color: var(--ink); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: var(--blue); }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -51,7 +53,7 @@ a { color: var(--blue); }
 .crumb { font: 12px/1 var(--mono); color: var(--ink-3); letter-spacing: 0.01em; }
 .crumb b { font-weight: 400; color: var(--ink-2); }
 .body { padding: 44px 0 36px; max-width: 520px; }
-h1 { margin: 0; font: 400 34px/1.12 var(--serif); letter-spacing: -0.015em; }
+h1 { margin: 0; font: 500 34px/1.1 var(--sans); letter-spacing: -0.035em; }
 .lede { margin: 16px 0 0; color: var(--ink-2); }
 .cta { margin: 26px 0 0; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .button { display: inline-flex; align-items: center; justify-content: center; height: 42px; padding: 0 22px; border: 0; border-radius: 999px;
@@ -73,7 +75,6 @@ ol.ruled { counter-reset: n; }
 ol.ruled li { counter-increment: n; }
 ol.ruled li::before { content: counter(n) "."; position: absolute; left: 0; font: 12px/var(--row) var(--mono); color: var(--ink-3); }
 ul.ruled li::before { content: "–"; position: absolute; left: 2px; color: var(--ink-3); }
-.ruled .note { padding-left: 28px; font: 13px/var(--row) var(--sans); color: var(--ink-2); }
 b.ui { font: 500 14px var(--sans); }
 
 .linkrow { margin: 24px 0 0; display: flex; gap: 8px; align-items: center; }
@@ -81,7 +82,7 @@ b.ui { font: 500 14px var(--sans); }
 .warn { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: #fbf3df; color: #5c4400; font: 13px/1.5 var(--sans); }
 
 /* the hand-written note that points across to the right page */
-.aside-note { display: flex; align-items: flex-end; justify-content: flex-end; gap: 6px; margin: 22px -24px 0 0; font: italic 17px/1.2 var(--serif); color: var(--ink-2); }
+.aside-note { display: flex; align-items: flex-end; justify-content: flex-end; gap: 6px; margin: 22px -24px 0 0; font: 14px/1.2 var(--sans); color: var(--ink-2); }
 .aside-note svg { flex: none; overflow: visible; }
 
 .foot { grid-area: foot; padding: 0 48px 24px; background: var(--paper); border-right: 1px solid var(--line); }
@@ -104,7 +105,7 @@ b.ui { font: 500 14px var(--sans); }
 .clip video { display: block; width: 100%; height: 100%; border-radius: 8px; background: var(--desk); object-fit: cover; }
 .caption { margin: 0; display: flex; align-items: baseline; gap: 12px; }
 .caption .n { font: 11px/1 var(--mono); color: var(--ink-3); letter-spacing: 0.04em; }
-.caption .line { font: italic 18px/1.3 var(--serif); color: var(--ink); }
+.caption .line { font: 500 16px/1.3 var(--sans); letter-spacing: -0.01em; color: var(--ink); }
 .tabs { position: absolute; right: 0; top: 64px; display: flex; flex-direction: column; gap: 6px; }
 .tabs button { writing-mode: vertical-rl; padding: 14px 7px 14px 9px; border: 0; border-radius: 7px 0 0 7px; cursor: pointer;
   font: 10.5px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.55; transform: translateX(4px); transition: transform 0.2s, opacity 0.2s; }
@@ -219,6 +220,11 @@ function page({ title, body, script = "", noindex = false }) {
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(DESCRIPTION)}">
 <meta name="twitter:card" content="summary">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/media/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#fbfbf8">
+<link rel="preload" href="/media/geist.woff2" as="font" type="font/woff2" crossorigin>
 ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ""}
 <style>${STYLE}</style>
 </head>
@@ -241,17 +247,16 @@ export function renderStart() {
     title: "Shopping Canvas",
     body: `
 <h1>Shop with Claude or ChatGPT on a canvas</h1>
-<p class="lede">The agent puts product cards on a canvas beside the chat. You arrange them, point at the ones you mean, leave requests on them, and pull your finalists up to compare.</p>
+<p class="lede">Your assistant puts the products it finds on a canvas beside the chat. Point at the ones you mean, ask about them, and compare your favourites.</p>
 <form class="cta" method="post" action="/links"><button class="button" type="submit">Get my link</button><span class="fine">Free, no sign-up.</span></form>
 
 <span class="label">How it works</span>
 <ol class="ruled">
-  <li>Get your own link. It connects the canvas to your Claude or ChatGPT.</li>
-  <li>Add it once: two clicks in Claude, a few steps in ChatGPT.</li>
-  <li>Ask for something to buy: “${esc(FIRST_MESSAGE)}”</li>
-  <li>The canvas opens beside the chat.</li>
+  <li>Get your link.</li>
+  <li>Add it to Claude or ChatGPT.</li>
+  <li>Ask for something to buy.</li>
 </ol>
-<p class="fine after">Works in Claude on any plan, even Free, and in ChatGPT Plus on the web.</p>
+<p class="fine after">Claude: any plan, even Free. ChatGPT: Plus, on the web.</p>
 <div class="aside-note">watch it shop ${ARROW}</div>`,
   });
 }
@@ -265,33 +270,32 @@ export function renderYours({ base, key }) {
     script: COPY_SCRIPT,
     body: `
 <h1>Your link is ready</h1>
-<p class="lede">Add it to Claude or ChatGPT once. Then ask for something to buy, and the canvas opens beside the chat.</p>
+<p class="lede">Add it to Claude or ChatGPT once, then ask for something to buy.</p>
 <div class="linkrow"><code id="link">${esc(link)}</code><button class="button quiet" type="button" data-copy="link">Copy link</button></div>
 <div class="sr" id="copy-status" aria-live="polite"></div>
-<p class="warn">This link is yours. Anyone who has it can see and change your canvases, so don't post it or show it in a screenshot. Bookmark this page to find it again.</p>
+<p class="warn">Keep it to yourself: anyone with this link can see and change your canvases. Bookmark this page to find it again.</p>
 
-<span class="label">In Claude <span>· any plan, even Free</span></span>
+<span class="label">In Claude <span>· any plan</span></span>
 <ol class="ruled">
-  <li>Click <a class="button small" href="${esc(addToClaude)}" target="_blank" rel="noopener noreferrer">Add to Claude</a> Claude opens with the name and link filled in.</li>
-  <li>Click <b class="ui">Add</b>.</li>
-  <li>Start a new chat and ask: “${esc(FIRST_MESSAGE)}” The first time, Claude asks to use Shopping Canvas: allow it.</li>
+  <li>Click <a class="button small" href="${esc(addToClaude)}" target="_blank" rel="noopener noreferrer">Add to Claude</a>, then <b class="ui">Add</b>.</li>
+  <li>In a new chat, ask: “${esc(FIRST_MESSAGE)}” Allow Shopping Canvas when Claude asks.</li>
 </ol>
-<p class="fine after">If the form opens empty: in Claude, open <b class="ui">Customize</b>, then <b class="ui">Connectors</b>, click <b class="ui">+ Add</b>, choose <b class="ui">Add custom connector</b>, and paste your link. The Free plan has room for one connector like this.</p>
+<p class="fine after">Form empty? Go to <b class="ui">Customize</b> › <b class="ui">Connectors</b> › <b class="ui">+ Add</b> › <b class="ui">Add custom connector</b> and paste your link.</p>
 
-<span class="label">In ChatGPT <span>· Plus, on chatgpt.com, not the phone app</span></span>
+<span class="label">In ChatGPT <span>· Plus, on the web</span></span>
 <ol class="ruled">
   <li>Open <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">chatgpt.com/plugins</a>, click <b class="ui">+</b>, then <b class="ui">Add custom MCP server</b>.</li>
-  <li>Name it <b class="ui">Shopping Canvas</b>, paste your link, and choose <b class="ui">No authentication</b>.</li>
-  <li>Tick <b class="ui">I understand and want to continue</b>, click <b class="ui">Create as a plugin</b>, then install it.</li>
-  <li>Start a new chat, type <b class="ui">@</b>, pick Shopping Canvas, and ask for something to buy.</li>
+  <li>Name it <b class="ui">Shopping Canvas</b>, paste your link, choose <b class="ui">No authentication</b>, then create and install it.</li>
+  <li>In a new chat, type <b class="ui">@</b>, pick Shopping Canvas, and ask for something to buy.</li>
 </ol>
 
 <span class="label">Then try</span>
 <ul class="ruled">
-  <li>Select a few cards, click <b class="ui">+ Detail</b> and ask about them, like “Wide fit?”. It goes with your next message, so send one, even just “go”.</li>
-  <li>Click <b class="ui">+ Card</b> to ask for one more, like “the same, but cheaper”.</li>
-  <li>Select two or three cards and click <b class="ui">Compare</b> to see them side by side.</li>
+  <li>Select cards, click <b class="ui">+ Detail</b>, and ask, like “Wide fit?”</li>
+  <li>Click <b class="ui">+ Card</b> to ask for one more.</li>
+  <li>Select two or three, then click <b class="ui">Compare</b>.</li>
 </ul>
+<p class="fine after">What you ask on the canvas is answered with your next message.</p>
 <div class="aside-note">see each one ${ARROW}</div>`,
   });
 }
