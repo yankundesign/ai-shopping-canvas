@@ -34,7 +34,7 @@ It prints the connector URL and a one-click **Add to Claude** link. For ChatGPT:
 
 The connector URL is a password: anyone with it can read and change your canvases. Keep it to yourself, and see [Run your own copy](../README.md#run-your-own-copy) for how to change it.
 
-Settings, as environment variables: `STYLE` picks the look when there is more than one (Trace is the default), `DEV_PANEL=0` hides the Dev button from testers, and `PUBLIC_LINKS=1` turns on the start page (below).
+Settings, as environment variables: `STYLE` picks the look when there is more than one (Trace is the default), `DEV_PANEL=0` hides the Dev button from testers, and `PUBLIC_LINKS=1` turns on the start page and the public address (below).
 
 ## Host it on Render
 
@@ -54,19 +54,21 @@ Things to know:
 - **One copy only.** Canvases live in this one process and one file, so the service can't be scaled to more instances.
 - **Stores may refuse a cloud address** more often than a home one. Check that cards still get photos and prices before the test.
 - The Dev button is off there (`DEV_PANEL=0`). Your local canvases in `mvp/data/` are separate from the hosted ones.
-- **The start page is on there** (`PUBLIC_LINKS=1`): the service's address shows a page where anyone can get their own link, with the steps for Claude and ChatGPT. See below.
+- **The start page is on there** (`PUBLIC_LINKS=1`): the service's address shows a page with one address for everyone, a line to copy to an agent, and the steps for Claude and ChatGPT. See below.
 
-## The start page: a link for each visitor
+## The start page and the public address
 
-With `PUBLIC_LINKS=1`, the server's address shows a start page (`start.mjs`) instead of plain text. A visitor clicks **Get my link** and gets a page of their own with:
+With `PUBLIC_LINKS=1`, the server's address shows a start page (`start.mjs`) instead of plain text, and `/mcp` is an MCP address anyone can add, with no key and no sign-in. The page has:
 
-- their connector URL, with a copy button and a note to keep it private;
-- a one-click **Add to Claude** button and the steps for ChatGPT, each ending with a first message to send;
-- three things to try on the canvas.
+- a one-click **Add to Claude** button;
+- a line to copy to an agent: `claude mcp add --web shopping-canvas …/mcp` for Claude Code, `Add the Shopping Canvas MCP: …/mcp` for the others;
+- the steps for ChatGPT, and a first message to send.
 
-Both pages are laid out as an open notebook: the instructions on the left page, on ruled lines; on the right, the canvas at work on graph paper, playing the five launch films in turn, with an index tab for each. The footer says that the canvases are private to the link, that whoever runs the server can see them, and when they're deleted.
+Claude Code has its own line because it connects to the server but can't show the canvas. `--web` (Claude Code 2.1.330 or later) adds it to the person's Claude account instead, and the canvas shows in a Claude chat. Opened as a page, `/mcp` gives the same steps as plain text, for an agent that looks at the address first.
 
-The pages are set in Geist and Geist Mono, served from `public/media/` (`geist.woff2`, `geist-mono.woff2`, from the `geist` npm package; SIL Open Font License, in `GEIST-LICENSE.txt`). The browser icon is a product card on the blue plate: `icon.svg`, with `favicon.ico` (16, 32 and 48 px) and `apple-touch-icon.png` (180 px, square corners) drawn from it. The server also answers `/favicon.ico` and `/apple-touch-icon.png`, where browsers look without being told. `og.jpg` (2400 × 1260) is the picture X, LinkedIn and others show when the link is posted: the headline beside a frame of the finalists film at 8.3 s. The pages point to it with absolute links, built from the server's address.
+The page is laid out as an open notebook: the instructions on the left page, on ruled lines; on the right, the canvas at work on graph paper, playing the five launch films in turn, with an index tab for each. The footer says that a canvas is as private as its chat, that whoever runs the server can see it, and when it's deleted.
+
+It is set in Geist and Geist Mono, served from `public/media/` (`geist.woff2`, `geist-mono.woff2`, from the `geist` npm package; SIL Open Font License, in `GEIST-LICENSE.txt`). The browser icon is a product card on the blue plate: `icon.svg`, with `favicon.ico` (16, 32 and 48 px) and `apple-touch-icon.png` (180 px, square corners) drawn from it. The server also answers `/favicon.ico` and `/apple-touch-icon.png`, where browsers look without being told. `og.jpg` (2400 × 1260) is the picture X, LinkedIn and others show when the link is posted: the headline beside a frame of the finalists film at 8.3 s. The pages point to it with absolute links, built from the server's address.
 
 The films are the ones from `marketing/` (warm stone plate), cropped to the chat and the canvas so their headlines don't repeat the page's, and made small for the web, in `public/media/`, with each one's first frame as its poster. After re-rendering them there, make them again from `marketing/out/`:
 
@@ -76,9 +78,13 @@ for s in deal point request finalists craft; do ffmpeg -y -i $s-neutral-loop.mp4
 
 The server sends them from `/media/`, in pieces when a browser asks (Safari needs that to play a video at all).
 
-Each link reaches only its own canvases: the tools check the owner of every canvas they're given, so a link can't read or change another's canvas even with its id. Your own key (`token.txt`) works as before and reaches only the canvases made with it, including every canvas from before links existed. The report shows all of them, marked by link.
+**What keeps a canvas private there is its id**: 32 random characters, given only to the chat that made it. On the public address nothing lists canvases, and `read_canvas` must be given an id instead of falling back to the most recent canvas, which could be a stranger's. The cost: a new chat can't find a canvas from an earlier one. A sign-in would bring that back, at the same address.
 
-Only a hash of each link's key is saved. A link is made on a click (a POST), so link previews on X and LinkedIn don't make any. The limits are in the top README's [Run your own copy](../README.md#run-your-own-copy); they're set in `store.mjs` (`LIMITS`) and `server.mjs` (`LINKS_PER_HOUR`).
+Your own key (`token.txt`) works as before. It reaches only the canvases made with it, and the public address can't reach those even with their ids. The report shows every canvas, marked by how it was made.
+
+Before the public address, each visitor got a personal link (`/mcp/<key>`, with a page at `/you/<key>`). No new ones are made. The old ones keep working, each with its own canvases, until they go 30 days without use.
+
+The limits are in the top README's [Run your own copy](../README.md#run-your-own-copy); they're set in `store.mjs` (`LIMITS`). Claude and ChatGPT call from their own servers, so visitors can't be told apart by address, and the hourly limit is for everyone together.
 
 ## Prompt tests, before testing by hand
 
@@ -149,4 +155,4 @@ All type is system fonts. The canvas runs in a sandboxed frame, so a web font wo
 
 ## Files
 
-`server.mjs` is the MCP server and tools. `start.mjs` is the start page and each visitor's page, and `public/media/` holds its films, fonts and icon. `view/` is the canvas. `pages.mjs` reads store pages and `catalog.mjs` matches photos in Shopify's catalog, both unchanged from the test. `store.mjs` keeps canvases and visitors' links in `data/`. `dev/` is the dev host, the style review and the fake agent. `npm test` checks the finalists' differences.
+`server.mjs` is the MCP server and tools. `start.mjs` is the start page, and `public/media/` holds its films, fonts and icon. `view/` is the canvas. `pages.mjs` reads store pages and `catalog.mjs` matches photos in Shopify's catalog, both unchanged from the test. `store.mjs` keeps canvases in `data/`. `dev/` is the dev host, the style review and the fake agent. `npm test` checks the finalists' differences (`test.mjs`) and who can reach which canvas (`test-public.mjs`).

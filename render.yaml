@@ -25,8 +25,8 @@ services:
       # Testers don't get the Dev button.
       - key: DEV_PANEL
         value: "0"
-      # The start page at the service's address: anyone can get their own link, and each
-      # link reaches only its own canvases. Set to "0" to keep the server to your own key.
+      # The start page, and /mcp: one address anyone can add, with no key. A canvas made there
+      # opens only with its id. Set to "0" to keep the server to your own key.
       - key: PUBLIC_LINKS
         value: "1"
     disk:

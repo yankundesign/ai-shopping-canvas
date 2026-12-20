@@ -1,9 +1,11 @@
 // Canvas state, kept in memory and saved to data/canvases.json, so a canvas
 // comes back when the person returns to its chat. One process, no accounts.
 //
-// Keys: the server's own key (token.txt) and, when the start page is on, a personal
-// link for each visitor. A canvas belongs to the key that made it (owner: null for the
-// server's own key, else the link's id), and a key only ever reaches its own canvases.
+// Who can reach a canvas. The server's own key (token.txt) reaches the canvases made with it
+// (owner: null). Everyone else shares one public address (owner: PUBLIC), with no key: there,
+// a canvas's id is what keeps it private. It is long and random, it is given only to the chat
+// that made the canvas, and nothing on the public address lists canvases or picks one without
+// its id. Personal links, given out before the public address, still work (owner: the link's id).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -14,9 +16,15 @@ const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : pat
 const FILE = path.join(DATA_DIR, "canvases.json");
 const MAX_EVENTS = 3000;
 
-// Personal links: how many there can be, and how long unused ones and their canvases are kept.
-export const LIMITS = { links: 3000, canvasesPerLink: 10, canvases: 2000, idleDays: 30, unusedLinkDays: 2 };
+// How many canvases visitors can have here, and how long ones left alone are kept. Claude and
+// ChatGPT call from their own servers, so visitors can't be told apart by address: the hourly
+// limit on new canvases is for everyone on the public address together.
+export const LIMITS = { canvasesPerLink: 10, canvases: 2000, publicPerHour: 300, idleDays: 30 };
+const HOUR = 3600e3;
 const DAY = 86400e3;
+
+// The owner of canvases made on the public address. Never a link's id, which starts with "u_".
+export const PUBLIC = "public";
 
 const canvases = new Map();
 const images = new Map(); // image id -> source url
@@ -69,9 +77,22 @@ export function getToken() {
   }
 }
 
+const leastUsed = (list) => list.reduce((a, b) => (b.updatedAt < a.updatedAt ? b : a));
+
+// The public address: false when there have been too many new canvases this hour, or when the
+// server is full of canvases used in the last day. Filling it up never costs someone today's canvas.
+function makePublicRoom(now = Date.now()) {
+  const visitors = [...canvases.values()].filter((c) => c.owner);
+  if (visitors.filter((c) => c.owner === PUBLIC && now - c.createdAt < HOUR).length >= LIMITS.publicPerHour) return false;
+  if (canvases.size < LIMITS.canvases) return true;
+  const old = visitors.length ? leastUsed(visitors) : null;
+  if (!old || now - old.updatedAt < DAY) return false;
+  canvases.delete(old.id);
+  return true;
+}
+
 // A personal link keeps its newest canvases; the one used longest ago goes first.
 function makeRoom(owner) {
-  const leastUsed = (list) => list.reduce((a, b) => (b.updatedAt < a.updatedAt ? b : a));
   const theirs = [...canvases.values()].filter((c) => c.owner === owner);
   while (theirs.length >= LIMITS.canvasesPerLink) {
     const old = leastUsed(theirs);
@@ -82,9 +103,12 @@ function makeRoom(owner) {
   if (canvases.size >= LIMITS.canvases && personal.length) canvases.delete(leastUsed(personal).id);
 }
 
+// Null when the public address has no room for another.
 export function createCanvas(title, owner = null) {
-  if (owner) makeRoom(owner);
-  const id = "cv_" + crypto.randomBytes(5).toString("hex");
+  if (owner === PUBLIC) {
+    if (!makePublicRoom()) return null;
+  } else if (owner) makeRoom(owner);
+  const id = "cv_" + crypto.randomBytes(16).toString("hex"); // too long to guess: on the public address it's the only key
   const canvas = {
     id,
     owner,
@@ -113,13 +137,16 @@ export function getCanvas(id) {
   return canvases.get(id) || null;
 }
 
-// The canvas, only if it belongs to this key. Canvases from before links have no owner: the server's own key.
+// The canvas, only if it was made with this key, or on the public address for PUBLIC.
+// Canvases from before links have no owner: the server's own key.
 export function canvasFor(id, owner = null) {
   const c = canvases.get(id);
   return c && (c.owner || null) === owner ? c : null;
 }
 
+// The canvas used last with this key. Never on the public address: it would be a stranger's.
 export function latestCanvas(owner = null) {
+  if (owner === PUBLIC) return null;
   let latest = null;
   for (const c of canvases.values()) if ((c.owner || null) === owner && (!latest || c.updatedAt > latest.updatedAt)) latest = c;
   return latest;
@@ -156,19 +183,8 @@ export function imageSource(id) {
   return images.get(id) || null;
 }
 
-// ---------- personal links ----------
-
-// A new link for a visitor. The key is returned once; only its hash is kept.
-// Null when the server is full.
-export function createLink() {
-  prune();
-  if (links.size >= LIMITS.links) return null;
-  const key = crypto.randomBytes(16).toString("hex");
-  const link = { id: "u_" + crypto.randomBytes(4).toString("hex"), hash: hashKey(key), createdAt: Date.now(), usedAt: null };
-  addLink(link);
-  scheduleSave();
-  return { key, id: link.id };
-}
+// ---------- personal links, from before the public address ----------
+// No new ones are made. The ones people added to Claude or ChatGPT work for as long as they use them.
 
 // The link a key belongs to, or null.
 export function findLink(key) {
@@ -184,23 +200,18 @@ export function useLink(link) {
   }
 }
 
-export function linkCount() {
-  return links.size;
-}
-
 // Links unused for a while go, and with them their canvases; so do canvases left alone
 // for as long. Canvases of the server's own key are never removed.
 export function prune(now = Date.now()) {
   let changed = false;
   for (const l of [...links.values()]) {
-    const idle = l.usedAt ? now - l.usedAt > LIMITS.idleDays * DAY : now - l.createdAt > LIMITS.unusedLinkDays * DAY;
-    if (idle) {
+    if (now - (l.usedAt || l.createdAt) > LIMITS.idleDays * DAY) {
       dropLink(l);
       changed = true;
     }
   }
   for (const c of [...canvases.values()]) {
-    if (c.owner && (!links.has(c.owner) || now - c.updatedAt > LIMITS.idleDays * DAY)) {
+    if (c.owner && ((c.owner !== PUBLIC && !links.has(c.owner)) || now - c.updatedAt > LIMITS.idleDays * DAY)) {
       canvases.delete(c.id);
       changed = true;
     }
