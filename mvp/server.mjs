@@ -17,7 +17,7 @@ import { readProductPage, fetchImage } from "./pages.mjs";
 import { findCatalogPhoto } from "./catalog.mjs";
 import * as S from "./store.mjs";
 import { renderReport, reportData } from "./report.mjs";
-import { renderStart, renderYours, renderMessage, PAGE_HEADERS } from "./start.mjs";
+import { renderStart, renderYours, renderMessage, setupText, PAGE_HEADERS } from "./start.mjs";
 
 const PORT = Number(process.env.PORT || 8787);
 // The address Claude and ChatGPT reach this at: set by hand for a tunnel, or by the host (Render sets its own).
@@ -26,8 +26,9 @@ const TOKEN = S.getToken();
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const DEFAULT_STYLE = process.env.STYLE || "trace";
 const DEV_PANEL = process.env.DEV_PANEL !== "0"; // set DEV_PANEL=0 for the five-person test
-// The start page, where each visitor gets their own link. Off unless set; render.yaml turns it on.
-const PUBLIC_LINKS = process.env.PUBLIC_LINKS === "1";
+// The public address (/mcp, the same for everyone) and the start page that gives it out.
+// Off unless set; render.yaml turns it on.
+const OPEN_TO_ALL = process.env.PUBLIC_LINKS === "1";
 const clients = []; // which hosts connected (from MCP initialize)
 
 // ChatGPT keeps the canvas HTML for up to an hour, so the ui:// address is named
@@ -429,7 +430,8 @@ const CardInput = z.object({
 
 const appOnly = { ui: { visibility: ["app"] } };
 
-// owner: whose canvases this connection reaches. null for the server's own key, else a personal link's id.
+// owner: whose canvases this connection reaches. null for the server's own key, S.PUBLIC for the
+// public address (only a canvas it names by id), else a personal link's id.
 function buildServer(base, owner = null) {
   const server = new McpServer({ name: "shopping-canvas", version: "0.2.0", title: "Shopping Canvas" }, { instructions: INSTRUCTIONS });
   const VIEW_URI = view().uri;
@@ -487,6 +489,7 @@ function buildServer(base, owner = null) {
       let canvas = canvas_id ? S.canvasFor(canvas_id, owner) : null;
       const reopened = !!canvas;
       if (!canvas) canvas = S.createCanvas(title ? clean(title, 80) : null, owner);
+      if (!canvas) return { isError: true, content: [{ type: "text", text: "The shopping canvas is full right now, so this one couldn't be opened. Tell the person to try again in an hour, and give them what you found in the chat." }] };
       S.logEvent(canvas, "agent_tool", { tool: "open_canvas", cards: cards?.length || 0, reopened });
       let text = reopened ? `Reopened canvas ${canvas.id}.` : `Opened canvas ${canvas.id}.`;
       if (cards?.length) text += "\n" + afterAddText(canvas, addCards(canvas, cards));
@@ -655,7 +658,8 @@ function buildServer(base, owner = null) {
       title: "Read the canvas",
       description:
         "See what the person sees on the canvas: their selection (or the cards in view), their finalists, the requests waiting for you, and every card with its details. Call it when the person refers to cards without naming them and the selection isn't already in your context, or when they say 'go'.",
-      inputSchema: { canvas_id: z.string().optional().describe("Defaults to the most recent canvas") },
+      // Everyone shares the public address, so there the most recent canvas could be someone else's.
+      inputSchema: { canvas_id: owner === S.PUBLIC ? z.string().describe("The canvas id open_canvas gave you in this chat") : z.string().optional().describe("Defaults to the most recent canvas") },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async ({ canvas_id }) => {
@@ -954,39 +958,24 @@ function sendFile(res, file, type) {
   }
 }
 
-// New links: a few an hour from one address, and a ceiling for everyone together, so a
-// script can't fill the server. The address is only held here, in memory, for the hour.
-const LINKS_PER_HOUR = { each: 5, all: 200 };
-const madeAt = { all: [], by: new Map() };
-function clientIp(req) {
-  return (String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress || "?").slice(0, 64);
-}
-function mayMakeLink(ip) {
-  const hourAgo = Date.now() - 3600e3;
-  madeAt.all = madeAt.all.filter((t) => t > hourAgo);
-  const mine = (madeAt.by.get(ip) || []).filter((t) => t > hourAgo);
-  if (madeAt.all.length >= LINKS_PER_HOUR.all || mine.length >= LINKS_PER_HOUR.each) return false;
-  madeAt.all.push(Date.now());
-  mine.push(Date.now());
-  madeAt.by.set(ip, mine);
-  return true;
-}
-function forgetOldAddresses() {
-  const hourAgo = Date.now() - 3600e3;
-  for (const [ip, times] of madeAt.by) if (!times.some((t) => t > hourAgo)) madeAt.by.delete(ip);
-}
-
 const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const p = url.pathname;
   try {
-    // The server's own key, or a visitor's personal link. Each reaches only its own canvases.
+    // The public address, the server's own key, or a personal link from before. Each reaches only its own canvases.
+    const open = OPEN_TO_ALL && (p === "/mcp" || p === "/mcp/");
     const mcpKey = p.startsWith("/mcp/") ? p.slice(5) : null;
     const link = mcpKey && mcpKey !== TOKEN ? S.findLink(mcpKey) : null;
-    if (mcpKey && (mcpKey === TOKEN || link)) {
+    if (open || (mcpKey && (mcpKey === TOKEN || link))) {
       if (link) S.useLink(link);
-      const owner = link ? link.id : null;
+      const owner = open ? S.PUBLIC : link ? link.id : null;
       if (req.method !== "POST") {
+        // Someone, or their agent, opened the address to see what it is: say how to add it.
+        // An MCP client asking for an event stream gets the 405 it expects.
+        if (open && (req.method === "GET" || req.method === "HEAD") && !/text\/event-stream/i.test(req.headers.accept || "")) {
+          res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" }).end(setupText(baseUrl(req)));
+          return;
+        }
         res.writeHead(405, { "content-type": "application/json", allow: "POST" });
         res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null }));
         return;
@@ -1034,29 +1023,15 @@ const httpServer = http.createServer(async (req, res) => {
     }
     if (p === `/dev/${TOKEN}`) return sendFile(res, path.join(HERE, "dist", "dev-host.html"), "text/html; charset=utf-8");
     if (p === `/dev/${TOKEN}/styles`) return sendFile(res, path.join(HERE, "dist", "dev-styles.html"), "text/html; charset=utf-8");
-    if (PUBLIC_LINKS && p === "/" && (req.method === "GET" || req.method === "HEAD")) {
+    if (OPEN_TO_ALL && p === "/" && (req.method === "GET" || req.method === "HEAD")) {
       res.writeHead(200, { ...PAGE_HEADERS, "cache-control": "public, max-age=300" }).end(renderStart({ base: baseUrl(req) }));
       return;
     }
-    if (PUBLIC_LINKS && p === "/links" && req.method === "POST") {
-      // A link is made only on a click (a POST), so link previews on X and LinkedIn don't make any.
-      if (!mayMakeLink(clientIp(req))) {
-        res.writeHead(429, { ...PAGE_HEADERS, "cache-control": "no-store", "retry-after": "3600" }).end(renderMessage({ title: "Too many links for now", text: "Links are limited to a few an hour from one place. Try again in an hour.", base: baseUrl(req) }));
-        return;
-      }
-      const made = S.createLink();
-      if (!made) {
-        res.writeHead(503, { ...PAGE_HEADERS, "cache-control": "no-store" }).end(renderMessage({ title: "Full for now", text: "This server has as many people as it can take. Please try again in a few days.", base: baseUrl(req) }));
-        return;
-      }
-      console.log(`link made ${made.id} (${S.linkCount()} in all)`);
-      res.writeHead(303, { location: `/you/${made.key}`, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
-      return;
-    }
-    if (PUBLIC_LINKS && p.startsWith("/you/") && (req.method === "GET" || req.method === "HEAD")) {
+    // The page of someone who got a personal link before the public address.
+    if (OPEN_TO_ALL && p.startsWith("/you/") && (req.method === "GET" || req.method === "HEAD")) {
       const key = p.slice(5);
       if (!S.findLink(key)) {
-        res.writeHead(404, { ...PAGE_HEADERS, "cache-control": "no-store" }).end(renderMessage({ title: "This link isn't here", text: "It may have been deleted after 30 days without use. You can get a new one.", base: baseUrl(req) }));
+        res.writeHead(404, { ...PAGE_HEADERS, "cache-control": "no-store" }).end(renderMessage({ title: "This link isn't here", text: "It may have been deleted after 30 days without use. You don't need your own link any more: the start page has one address for everyone.", base: baseUrl(req) }));
         return;
       }
       res.writeHead(200, { ...PAGE_HEADERS, "cache-control": "no-store", "x-robots-tag": "noindex" }).end(renderYours({ base: baseUrl(req), key }));
@@ -1078,10 +1053,7 @@ const httpServer = http.createServer(async (req, res) => {
 
 // Unused links and old canvases go at start and every hour after.
 S.prune();
-setInterval(() => {
-  S.prune();
-  forgetOldAddresses();
-}, 3600e3).unref();
+setInterval(() => S.prune(), 3600e3).unref();
 
 httpServer.listen(PORT, () => {
   // Look again for photos on recent cards that have none.
@@ -1094,10 +1066,13 @@ httpServer.listen(PORT, () => {
   console.log(`  Style review:                 ${local}/dev/${TOKEN}/styles`);
   console.log(`  Local dev host (fake agent):  ${local}/dev/${TOKEN}`);
   console.log(`  Report:                       ${local}/report/${TOKEN}`);
-  if (PUBLIC_LINKS) console.log(`  Start page (anyone can get a link): ${PUBLIC_URL || local}/   ${S.linkCount()} links so far`);
+  if (OPEN_TO_ALL) {
+    console.log(`  Start page, for anyone:       ${PUBLIC_URL || local}/`);
+    console.log(`  Public address, for anyone:   ${PUBLIC_URL || local}/mcp`);
+  }
   if (PUBLIC_URL) {
     const connector = `${PUBLIC_URL}/mcp/${TOKEN}`;
-    console.log(`\n  Connector URL:  ${connector}`);
+    console.log(`\n  Your own connector URL (keep it to yourself):  ${connector}`);
     console.log(`  Add to Claude:  https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent("Shopping Canvas")}&connectorUrl=${encodeURIComponent(connector)}`);
   } else {
     console.log(`\n  No PUBLIC_URL set, so Claude and ChatGPT can't reach this yet. See README.md.`);

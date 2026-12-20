@@ -1,5 +1,5 @@
-// The start page: where a visitor gets their own link and the steps to add it to
-// Claude or ChatGPT. On when PUBLIC_LINKS=1 (render.yaml sets it). Plain HTML, no build.
+// The start page: one address for everyone, a line to copy to an agent, and the steps for
+// Claude and ChatGPT. On when PUBLIC_LINKS=1 (render.yaml sets it). Plain HTML, no build.
 //
 // Laid out as an open notebook: the instructions on the left page, on ruled lines; the
 // canvas at work on the right page, on graph paper, with index tabs for the five scenes.
@@ -78,7 +78,18 @@ ul.ruled li::before { content: "–"; position: absolute; left: 2px; color: var(
 b.ui { font: 500 14px var(--sans); }
 
 .linkrow { margin: 24px 0 0; display: flex; gap: 8px; align-items: center; }
-.linkrow code { flex: 1; min-width: 0; padding: 9px 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; font: 12.5px/1.45 var(--mono); word-break: break-all; }
+.linkrow code { flex: 1; min-width: 0; padding: 9px 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; font: 12.5px/1.45 var(--mono); }
+.linkrow code { overflow-wrap: anywhere; }
+.linkrow .button { min-width: 76px; }
+.label.with-switch { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 16px; white-space: nowrap; }
+.label .label-text { color: inherit; }
+.switch { display: flex; gap: 14px; }
+.switch button { margin: -8px -4px; padding: 8px 4px; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--ink-3); cursor: pointer; }
+.switch button:hover { color: var(--ink-2); }
+.switch button[aria-pressed="true"] { color: var(--blue); }
+.agent .linkrow { margin-top: 14px; }
+.address { font: 13px/1 var(--mono); overflow-wrap: anywhere; }
+.button.quiet.small { height: 24px; padding: 0 10px; font-size: 12px; margin: 0 2px 0 6px; }
 .warn { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: #fbf3df; color: #5c4400; font: 13px/1.5 var(--sans); }
 
 /* the hand-written note that points across to the right page */
@@ -187,6 +198,15 @@ document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("clic
 }));
 `;
 
+// Which agent the line to copy is for.
+const SWITCH_SCRIPT = `
+const agents = [...document.querySelectorAll("[data-show]")];
+agents.forEach((b) => b.addEventListener("click", () => agents.forEach((o) => {
+  o.setAttribute("aria-pressed", String(o === b));
+  document.getElementById(o.dataset.show).hidden = o !== b;
+})));
+`;
+
 // A loose pencil arrow, curving down and across to the right page.
 const ARROW = `<svg width="74" height="40" viewBox="0 0 74 40" aria-hidden="true"><path d="M3 6 C 22 2, 44 6, 56 20 S 66 34, 70 34" fill="none" stroke="#565c61" stroke-width="1.3" stroke-linecap="round"/><path d="M62 29 L70.5 34.2 L62.5 38" fill="none" stroke="#565c61" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
@@ -201,10 +221,11 @@ const RIGHT_PAGE = `
   <div class="rfoot"><span>Shopping canvas · Claude and ChatGPT</span><span class="step"><button type="button" id="prev" aria-label="Previous scene">‹</button><span id="clip-tab">${esc(SCENES[0].tab)}</span><button type="button" id="next" aria-label="Next scene">›</button></span></div>
 </aside>`;
 
-const FOOT = `
+const PRIVACY = "Each canvas has a private ID that only your chat knows, so anyone you share the chat with may be able to open it too. Whoever runs this server can see your canvases, to learn how people use them. A canvas is deleted 30 days after its last change.";
+const footer = (privacy) => `
 <footer class="foot"><div class="foot-in">
   <nav><a href="${REPO}">Open source on GitHub</a> · <a href="${REPO}/issues">Report a problem</a></nav>
-  <p>Your canvases are private to your link. Whoever runs this server can see them, to learn how people use the canvas. A link and its canvases are deleted after 30 days without use.</p>
+  <p>${esc(privacy)}</p>
 </div></footer>`;
 
 const DESCRIPTION = "A canvas beside the chat. Claude or ChatGPT puts product cards on it while it shops for you; you point at cards, leave requests on them and compare your finalists.";
@@ -212,7 +233,7 @@ const DESCRIPTION = "A canvas beside the chat. Claude or ChatGPT puts product ca
 const PREVIEW = { path: "/media/og.jpg", width: 2400, height: 1260, alt: "Shop with Claude or ChatGPT on a canvas: a chat beside a canvas with three hiking shoes pulled up to compare." };
 
 // base: this server's address, for the links in the preview tags, which must be absolute.
-function page({ title, shareTitle = title, base = "", body, script = "", noindex = false }) {
+function page({ title, shareTitle = title, base = "", body, script = "", foot = PRIVACY, noindex = false }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -247,42 +268,96 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ""}
     <div class="body">${body}</div>
   </main>
   ${RIGHT_PAGE}
-  ${FOOT}
+  ${footer(foot)}
 </div>
 <script>${REEL_SCRIPT}${script}</script>
 </body>
 </html>`;
 }
 
+// Opens Claude's form for adding a connector, with the name and address filled in.
+const addToClaude = (address) => `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent("Shopping Canvas")}&connectorUrl=${encodeURIComponent(address)}`;
+
+// What people copy for their agent. Claude Code gets its own line: it can't show the canvas
+// itself, and --web adds it to the person's Claude account, where the chat can.
+const agentLines = (address) => [
+  { id: "claude-code", tab: "Claude Code", line: `claude mcp add --web shopping-canvas ${address}`, note: "Adds it to your Claude account: confirm in the browser, then ask in a Claude chat. Needs Claude Code 2.1.330 or later." },
+  { id: "any-agent", tab: "Other agents", line: `Add the Shopping Canvas MCP: ${address}`, note: "The canvas shows in apps that support MCP Apps. Elsewhere you get text only." },
+];
+
+// The public address opened as a page, by a person or by the agent they gave it to.
+export function setupText(base) {
+  const address = `${base}/mcp`;
+  return `Shopping Canvas
+A canvas beside the chat. Claude or ChatGPT puts product cards on it while it shops for you.
+
+This is its MCP server address (streamable HTTP, no sign-in):
+${address}
+
+Claude, any plan
+Open this link and click Add:
+${addToClaude(address)}
+
+Claude Code 2.1.330 or later
+${agentLines(address)[0].line}
+This adds it to your Claude account. Confirm in the browser, then ask in a Claude chat: Claude Code can't show the canvas itself. On an earlier version, use the link above.
+
+ChatGPT Plus, on the web
+Open https://chatgpt.com/plugins, click +, then Add custom MCP server. Paste the address and choose No authentication.
+
+Other apps
+Add the address as an HTTP MCP server. The canvas shows in apps that support MCP Apps; elsewhere you get text only.
+
+Then, in a new chat, ask:
+${FIRST_MESSAGE}
+
+More: ${base}/
+`;
+}
+
 export function renderStart({ base = "" } = {}) {
+  const address = `${base}/mcp`;
+  const lines = agentLines(address);
   return page({
     title: "Shopping Canvas",
     shareTitle: "Shop with Claude or ChatGPT on a canvas",
     base,
+    script: COPY_SCRIPT + SWITCH_SCRIPT,
     body: `
 <h1>Shop with Claude or ChatGPT on a canvas</h1>
 <p class="lede">Your assistant puts the products it finds on a canvas beside the chat. Point at the ones you mean, ask about them, and compare your favourites.</p>
-<form class="cta" method="post" action="/links"><button class="button" type="submit">Get my link</button><span class="fine">Free, no sign-up.</span></form>
+<div class="cta"><a class="button" href="${esc(addToClaude(address))}" target="_blank" rel="noopener noreferrer">Add to Claude</a><span class="fine">Free, no sign-up. Any Claude plan.</span></div>
 
-<span class="label">How it works</span>
+<div class="label with-switch"><span class="label-text">Or copy this to your agent</span><span class="switch" role="group" aria-label="Your agent">${lines.map((l, i) => `<button type="button" data-show="${l.id}" aria-pressed="${i === 0}">${esc(l.tab)}</button>`).join("")}</span></div>
+${lines.map((l, i) => `<div class="agent" id="${l.id}"${i ? " hidden" : ""}>
+  <div class="linkrow"><code id="${l.id}-line">${esc(l.line)}</code><button class="button quiet" type="button" data-copy="${l.id}-line">Copy</button></div>
+  <p class="fine after">${esc(l.note)}</p>
+</div>`).join("\n")}
+<div class="sr" id="copy-status" aria-live="polite"></div>
+
+<span class="label">In ChatGPT <span>· Plus, on the web</span></span>
 <ol class="ruled">
-  <li>Get your link.</li>
-  <li>Add it to Claude or ChatGPT.</li>
-  <li>Ask for something to buy.</li>
+  <li>Open <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">chatgpt.com/plugins</a>, click <b class="ui">+</b>, then <b class="ui">Add custom MCP server</b>.</li>
+  <li>Paste <code class="address" id="address">${esc(address)}</code><button class="button quiet small" type="button" data-copy="address">Copy</button></li>
+  <li>Name it <b class="ui">Shopping Canvas</b>, choose <b class="ui">No authentication</b>, then create and install it.</li>
+  <li>In a new chat, type <b class="ui">@</b> and pick Shopping Canvas.</li>
 </ol>
-<p class="fine after">Claude: any plan, even Free. ChatGPT: Plus, on the web.</p>
+
+<span class="label">Then ask</span>
+<ul class="ruled"><li>“${esc(FIRST_MESSAGE)}”</li></ul>
 <div class="aside-note">watch it shop ${ARROW}</div>`,
   });
 }
 
+// The page of someone who got a personal link before the public address. Nothing links to it any more.
 export function renderYours({ base, key }) {
   const link = `${base}/mcp/${key}`;
-  const addToClaude = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent("Shopping Canvas")}&connectorUrl=${encodeURIComponent(link)}`;
   return page({
     title: "Your Shopping Canvas link",
     shareTitle: "Shop with Claude or ChatGPT on a canvas",
     base,
     noindex: true,
+    foot: "Your canvases are private to your link. Whoever runs this server can see them, to learn how people use the canvas. A link and its canvases are deleted after 30 days without use.",
     script: COPY_SCRIPT,
     body: `
 <h1>Your link is ready</h1>
@@ -293,7 +368,7 @@ export function renderYours({ base, key }) {
 
 <span class="label">In Claude <span>· any plan</span></span>
 <ol class="ruled">
-  <li>Click <a class="button small" href="${esc(addToClaude)}" target="_blank" rel="noopener noreferrer">Add to Claude</a>, then <b class="ui">Add</b>.</li>
+  <li>Click <a class="button small" href="${esc(addToClaude(link))}" target="_blank" rel="noopener noreferrer">Add to Claude</a>, then <b class="ui">Add</b>.</li>
   <li>In a new chat, ask: “${esc(FIRST_MESSAGE)}” Allow Shopping Canvas when Claude asks.</li>
 </ol>
 <p class="fine after">Form empty? Go to <b class="ui">Customize</b> › <b class="ui">Connectors</b> › <b class="ui">+ Add</b> › <b class="ui">Add custom connector</b> and paste your link.</p>

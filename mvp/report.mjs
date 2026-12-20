@@ -50,7 +50,7 @@ function canvasStats(c) {
 
   return {
     id: c.id,
-    owner: c.owner || null, // a visitor's link id, or null for the server's own key
+    owner: c.owner || null, // "public" for the public address, a visitor's link id, or null for the server's own key
     title: c.title,
     createdAt: c.createdAt,
     host: c.host,
@@ -90,12 +90,14 @@ export function reportData(canvases, clients) {
   return { generatedAt: new Date().toISOString(), clients, canvases: canvases.map(canvasStats) };
 }
 
+const madeWith = (owner) => (owner === "public" ? "public address" : owner ? `link ${owner}` : "your own key");
+
 export function renderReport(canvases, clients) {
   const data = reportData(canvases, clients);
   const t0 = (c) => c.createdAt;
   const section = (c) => `
   <section>
-    <h2>${esc(c.title)} <small>${esc(c.id)} · ${c.owner ? `link ${esc(c.owner)}` : "your own key"} · ${new Date(c.createdAt).toLocaleString()}</small></h2>
+    <h2>${esc(c.title)} <small>${esc(c.id)} · ${esc(madeWith(c.owner))} · ${new Date(c.createdAt).toLocaleString()}</small></h2>
     <p class="muted">Host: ${esc(c.host?.name || "unknown")} ${esc(c.host?.version || "")} · display mode ${esc(c.host?.displayMode || "?")}</p>
 
     <h3>1. Requests the person left</h3>
@@ -133,10 +135,10 @@ small,.muted{color:#777;font-weight:normal} table{border-collapse:collapse;width
 td,th{border-bottom:1px solid #eee;padding:4px 6px;text-align:left;vertical-align:top} code,pre{font-size:12px;white-space:pre-wrap;word-break:break-all}
 </style></head><body>
 <h1>Shopping canvas: report</h1>
-<p class="muted">Generated ${esc(data.generatedAt)}. Reload to update. ${data.canvases.length} canvases, ${new Set(data.canvases.filter((c) => c.owner).map((c) => c.owner)).size} of them from visitors' links.</p>
+<p class="muted">Generated ${esc(data.generatedAt)}. Reload to update. ${data.canvases.length} canvases, ${data.canvases.filter((c) => c.owner).length} of them visitors'.</p>
 <h3>Hosts that connected</h3>
 <table><tr><th>When</th><th>Key</th><th>Client</th><th>MCP Apps support</th></tr>
-${data.clients.map((cl) => `<tr><td>${new Date(cl.at).toLocaleString()}</td><td>${cl.link ? `link ${esc(cl.link)}` : "your own"}</td><td>${esc(JSON.stringify(cl.clientInfo))}</td><td>${cl.capabilities?.extensions?.["io.modelcontextprotocol/ui"] ? "yes" : "not declared"}</td></tr>`).join("") || "<tr><td colspan=4>None since the server started</td></tr>"}
+${data.clients.map((cl) => `<tr><td>${new Date(cl.at).toLocaleString()}</td><td>${esc(madeWith(cl.link))}</td><td>${esc(JSON.stringify(cl.clientInfo))}</td><td>${cl.capabilities?.extensions?.["io.modelcontextprotocol/ui"] ? "yes" : "not declared"}</td></tr>`).join("") || "<tr><td colspan=4>None since the server started</td></tr>"}
 </table>
 ${data.canvases.map(section).join("") || "<p>No canvases yet.</p>"}
 </body></html>`;
